@@ -922,35 +922,22 @@ function InvoicesContent() {
 
   async function generateInvoiceNo(currency: 'CAD' | 'USD'): Promise<string> {
     const yr = new Date().getFullYear().toString().slice(2)
-    if (currency === 'USD') {
-      const { data } = await supabase
-        .from('invoices')
-        .select('invoice_no')
-        .like('invoice_no', `${yr}-U%`)
-        .is('deleted_at', null)
-        .order('invoice_no', { ascending: true })
-      const used = new Set(
-        (data || []).map(inv => parseInt(inv.invoice_no.replace(`${yr}-U`, ''))).filter(n => !isNaN(n))
-      )
-      let next = 1
-      while (used.has(next)) next++
-      return `${yr}-U${String(next).padStart(4, '0')}`
-    } else {
-      const { data } = await supabase
-        .from('invoices')
-        .select('invoice_no')
-        .eq('currency', 'CAD')
-        .like('invoice_no', `${yr}-%`)
-        .not('invoice_no', 'like', `${yr}-U%`)
-        .is('deleted_at', null)
-        .order('invoice_no', { ascending: true })
-      const used = new Set(
-        (data || []).map(inv => parseInt(inv.invoice_no.replace(`${yr}-`, ''))).filter(n => !isNaN(n))
-      )
-      let next = 1
-      while (used.has(next)) next++
-      return `${yr}-${String(next).padStart(5, '0')}`
-    }
+    // Invoice numbers carry the ESHCO Elements "EE" prefix: CAD → EE26-00001, USD → EE26-U0001
+    const prefix = currency === 'USD' ? `EE${yr}-U` : `EE${yr}-`
+    const pad = currency === 'USD' ? 4 : 5
+    const { data } = await supabase
+      .from('invoices')
+      .select('invoice_no')
+      .eq('currency', currency)
+      .like('invoice_no', `${prefix}%`)
+      .is('deleted_at', null)
+      .order('invoice_no', { ascending: true })
+    const used = new Set(
+      (data || []).map(inv => parseInt(inv.invoice_no.slice(prefix.length))).filter(n => !isNaN(n))
+    )
+    let next = 1
+    while (used.has(next)) next++
+    return `${prefix}${String(next).padStart(pad, '0')}`
   }
 
   async function generateMemoNo(): Promise<string> {
