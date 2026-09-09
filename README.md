@@ -349,7 +349,7 @@ Full audit performed 2026-09 (RLS status, policies, views, functions, server-sid
 - **No cron / server-side DB jobs**: no `src/app/api/` routes, no Vercel cron. All DB access runs through the browser's authenticated session (anon key + user JWT). `middleware.ts` (session gate) and `auth/confirm/route.ts` (OTP verify) perform auth only — no DB reads/writes
 - **middleware.ts**: all routes protected; public: `/login`, `/reset-password`, `/auth/confirm`
 - **Supabase public schema GRANT advisory**: safe until October 30, 2026 — action needed before that date
-- ⚠️ Repo contains ad-hoc SQL scripts (`activity_log_rls_fix.sql` etc.) — `activity_log_rls_fix.sql` *disables* RLS on `activity_log`; do NOT run it, RLS on that table is intentional
+- ⚠️ RLS on `activity_log` is intentional — never disable it. (A `activity_log_rls_fix.sql` script that did `DISABLE ROW LEVEL SECURITY` was removed 2026-09; the app reads the table fine under the `authenticated` policy.)
 
 ---
 
