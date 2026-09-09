@@ -74,16 +74,19 @@ ESHCO ELEMENTS (원자재·포장재 납품 전문) internal inventory & sales m
 
 ### Invoices (`/invoices`)
 - Tabs: **CAD** / **USD**
-- Auto-increment invoice numbers (gap-fill)
+- Auto-generated invoice numbers with **`EE` prefix**, gap-fill sequencing:
+  - CAD: `EE{YY}-{NNNNN}` (e.g. `EE26-00017`) · USD: `EE{YY}-U{NNNN}` (e.g. `EE26-U0001`)
+  - `generateInvoiceNo` scans existing `EE{YY}-` rows per currency — the scan prefix must match the stored format or the sequence resets to 1 (root cause of the 2026-09 numbering bug: old query scanned `{YY}-%`, never matching the real `EE{YY}-%` rows)
 - Create/edit/delete (Draft → Sent → Paid)
 - **Paid invoices are fully editable**
 - Line items: raw material or packaging, qty, unit price, discount
 - Customer-specific custom pricing auto-applied (`customer_prices`)
 - HST auto-calculation (HST# 752458133RT0001)
 - Delivery date + payment date
+- **USD invoices**: `wire_fee` (bank wire fee deducted) + `received_amount` (actual USD received) fields — CAD invoices leave both `null`
 - **PDF output** with company logo, dark line-item text for print clarity
 - **Credit Memos**: PDF output, dark line-item text for print clarity
-- All PDF/display dates parsed via `parseLocalDate`/`formatDateForDisplay` (`lib/dateUtils.ts`) — avoids off-by-one day bug from parsing date-only strings as UTC
+- All PDF/display dates parsed via `parseLocalDate`/`formatDateForDisplay` (`lib/dateUtils.ts`) — avoids off-by-one day bug from parsing date-only strings as UTC (fixed 2026-07, applied across all invoice/credit-memo date handling)
 - Excel import/export
 
 ### Customers (`/customers`)
@@ -107,6 +110,7 @@ ESHCO ELEMENTS (원자재·포장재 납품 전문) internal inventory & sales m
 - PO list Items column: always "N item(s)" format (never shows item name for single items)
 - Status: Draft → Ordered → Shipped → Received → Cancelled
 - Cost fields: goods (CAD/USD), exchange rate, shipping, brokerage, duty
+- `shipping_taxable` / `brokerage_taxable` per-PO toggles — apply 13% HST to shipping / brokerage line items (columns added 2026-09; missing columns had been causing PO create failures)
 - **Attachments**: Supabase Storage multi-file upload per PO
 - On Received: stock auto-updated
 - Shipped Date direct input
@@ -206,7 +210,11 @@ invoices
   currency ('CAD' | 'USD')
   subtotal_cad, tax_rate, tax_amount_cad, total_cad
   status ('draft' | 'sent' | 'paid'), notes
+  wire_fee            -- USD invoices: bank wire fee deducted (nullable; CAD = null)
+  received_amount     -- USD invoices: actual amount received (nullable; CAD = null)
   -- tax_rate stored as decimal: 0.05 = GST 5%, 0.13 = HST 13%
+  -- invoice_no format: EE{YY}-{NNNNN} (CAD) / EE{YY}-U{NNNN} (USD)
+  -- wire_fee / received_amount added via migration 2026-09 (code shipped 2026-05 without the migration)
 
 invoice_items
   id, invoice_id → invoices
@@ -231,6 +239,7 @@ purchase_orders
   status ('draft' | 'ordered' | 'shipped' | 'received' | 'cancelled')
   ordered_at, shipped_at, received_at
   cost_total_cad, shipping_cad, brokerage_cad, duty_cad
+  shipping_taxable, brokerage_taxable   -- boolean, per-PO 13% HST toggles (added 2026-09)
   amount_usd, exchange_rate
   notes
 
@@ -300,6 +309,8 @@ activity_log
 
 | Table | Column | Rule |
 |-------|--------|------|
+| `invoices` | `invoice_no` | Format `EE{YY}-{NNNNN}` (CAD) / `EE{YY}-U{NNNN}` (USD) — `generateInvoiceNo` filters existing rows by this exact prefix; a mismatched prefix silently resets the sequence to 1 |
+| `invoices` | `wire_fee`, `received_amount` | USD-only; set `null` for CAD invoices |
 | `invoice_items` | `line_total_cad` | GENERATED ALWAYS — NEVER include in INSERT |
 | `purchase_order_items` | `line_total` | GENERATED ALWAYS — NEVER include in INSERT |
 | `expenses` | (no deleted_at) | Never filter `.is('deleted_at', null)` — column doesn't exist |
@@ -330,9 +341,15 @@ All-Time Summary and P&L tabs reflect complete historical data from 2020 onwards
 
 ## Security
 
-- **Supabase RLS**: all tables → `authenticated` role only (policy name: `authenticated_only`)
+Full audit performed 2026-09 (RLS status, policies, views, functions, server-side jobs):
+
+- **Supabase RLS**: enabled on all 19 `public` tables, policies restricted to the `authenticated` role — no policy exposes `anon` or `public`
+- **anon table-level GRANTs**: revoked across all tables (defense-in-depth — RLS already blocked access; GRANTs removed so `anon` holds no table privileges at all)
+- **No `SECURITY DEFINER` views or functions** in `public`
+- **No cron / server-side DB jobs**: no `src/app/api/` routes, no Vercel cron. All DB access runs through the browser's authenticated session (anon key + user JWT). `middleware.ts` (session gate) and `auth/confirm/route.ts` (OTP verify) perform auth only — no DB reads/writes
 - **middleware.ts**: all routes protected; public: `/login`, `/reset-password`, `/auth/confirm`
 - **Supabase public schema GRANT advisory**: safe until October 30, 2026 — action needed before that date
+- ⚠️ Repo contains ad-hoc SQL scripts (`activity_log_rls_fix.sql` etc.) — `activity_log_rls_fix.sql` *disables* RLS on `activity_log`; do NOT run it, RLS on that table is intentional
 
 ---
 
