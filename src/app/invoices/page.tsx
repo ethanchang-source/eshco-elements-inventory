@@ -201,7 +201,7 @@ function InvoicesContent() {
       supabase.from('invoices').select('*, customers(company_name, warehouse_address, city, province, postal_code, payment_terms)').eq('currency', 'CAD').gte('issued_at', `${selectedYear}-01-01`).lte('issued_at', `${selectedYear}-12-31`).order('invoice_no', { ascending: false }),
       supabase.from('invoices').select('*, customers(company_name, warehouse_address, city, province, postal_code, payment_terms)').eq('currency', 'USD').gte('issued_at', `${selectedYear}-01-01`).lte('issued_at', `${selectedYear}-12-31`).order('invoice_no', { ascending: false }),
       supabase.from('customers').select('*').order('company_name'),
-      supabase.from('raw_materials').select('id, item_no, name, unit, cost_per_unit_cad, cost_cad').order('item_no'),
+      supabase.from('raw_materials').select('id, item_no, name, unit, cost_per_unit_cad').order('item_no'),
       supabase.from('packaging').select('id, item_no, name, unit, avg_cost_cad, cost_cad').order('item_no'),
       supabase.from('credit_memos').select('*, customers(company_name, warehouse_address, city, province, postal_code, payment_terms)').gte('issued_at', `${selectedYear}-01-01`).lte('issued_at', `${selectedYear}-12-31`).order('memo_no', { ascending: false }),
     ])
@@ -209,7 +209,7 @@ function InvoicesContent() {
     setUsdInvoices(usd.data || [])
     setCustomers(cust.data || [])
     const allMaterials: MaterialItem[] = [
-      ...(rawMats.data || []).map((r: any) => ({ id: r.id, item_no: r.item_no, name: r.name, unit: r.unit || '', cost: r.cost_per_unit_cad ?? r.cost_cad ?? 0, item_type: 'raw_material' as const })),
+      ...(rawMats.data || []).map((r: any) => ({ id: r.id, item_no: r.item_no, name: r.name, unit: r.unit || '', cost: r.cost_per_unit_cad ?? 0, item_type: 'raw_material' as const })),
       ...(pack.data || []).map((p: any) => ({ id: p.id, item_no: p.item_no, name: p.name, unit: p.unit || '', cost: p.avg_cost_cad ?? p.cost_cad ?? 0, item_type: 'packaging' as const })),
     ].sort((a, b) => a.item_no.localeCompare(b.item_no))
     setMaterials(allMaterials)
