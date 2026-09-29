@@ -46,7 +46,9 @@ interface InvoiceLineItem {
   total: number
 }
 
-const BULK_UNITS = ['drum', 'pail']
+const CONTAINER_UNITS = ['drum', 'pail', 'gallon'] // need a manual kg-per-unit weight
+const DIRECT_WEIGHT_UNITS = ['kg'] // already a weight unit, no conversion needed
+const ALT_UNITS = [...DIRECT_WEIGHT_UNITS, ...CONTAINER_UNITS]
 
 interface Invoice {
   id: string
@@ -299,8 +301,8 @@ function InvoicesContent() {
   function updateUnit(index: number, unit: string) {
     setLineItems(prev => {
       const updated = [...prev]
-      const isBulk = BULK_UNITS.includes(unit)
-      updated[index] = { ...updated[index], unit, weight_per_unit_kg: isBulk ? (updated[index].weight_per_unit_kg ?? 0) : null }
+      const needsWeight = CONTAINER_UNITS.includes(unit)
+      updated[index] = { ...updated[index], unit, weight_per_unit_kg: needsWeight ? (updated[index].weight_per_unit_kg ?? 0) : null }
       return updated
     })
   }
@@ -2127,10 +2129,10 @@ function InvoicesContent() {
                             <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
                               <select value={item.unit} onChange={e => updateUnit(index, e.target.value)} style={{ padding: '4px 6px', border: '1px solid #e2e8f0', borderRadius: '4px', fontSize: '12px', outline: 'none' }}>
                                 <option value={item.base_unit || item.unit}>{item.base_unit || item.unit}</option>
-                                {BULK_UNITS.map(u => <option key={u} value={u}>{u}</option>)}
+                                {ALT_UNITS.map(u => <option key={u} value={u}>{u}</option>)}
                               </select>
-                              {BULK_UNITS.includes(item.unit) && (
-                                <input type='number' value={item.weight_per_unit_kg ?? ''} onChange={e => updateWeightPerUnit(index, parseFloat(e.target.value) || 0)} placeholder='kg/drum' title={`kg per ${item.unit}`} style={{ width: '80px', padding: '4px 6px', border: '1px solid #e2e8f0', borderRadius: '4px', fontSize: '11px', outline: 'none' }} />
+                              {CONTAINER_UNITS.includes(item.unit) && (
+                                <input type='number' value={item.weight_per_unit_kg ?? ''} onChange={e => updateWeightPerUnit(index, parseFloat(e.target.value) || 0)} placeholder='kg/unit' title={`kg per ${item.unit}`} style={{ width: '80px', padding: '4px 6px', border: '1px solid #e2e8f0', borderRadius: '4px', fontSize: '11px', outline: 'none' }} />
                               )}
                             </div>
                           ) : item.unit}
