@@ -39,10 +39,14 @@ interface InvoiceLineItem {
   item_no: string
   name: string
   unit: string
+  base_unit?: string
+  weight_per_unit_kg?: number | null
   unit_price: number
   qty: number
   total: number
 }
+
+const BULK_UNITS = ['drum', 'pail']
 
 interface Invoice {
   id: string
@@ -227,6 +231,8 @@ function InvoicesContent() {
       item_no: m.item_no,
       name: m.name,
       unit: m.unit,
+      base_unit: m.unit,
+      weight_per_unit_kg: null,
       unit_price: m.cost,
       qty: 0,
       total: 0,
@@ -248,13 +254,13 @@ function InvoicesContent() {
       wire_fee: String(invoice.wire_fee || 0),
       invoice_no: invoice.invoice_no,
     })
-    const { data: items } = await supabase.from('invoice_items').select('item_id, item_type, qty, unit_price_cad').eq('invoice_id', invoice.id)
+    const { data: items } = await supabase.from('invoice_items').select('item_id, item_type, qty, unit_price_cad, unit, weight_per_unit_kg').eq('invoice_id', invoice.id)
 
-    const existingMap: { [key: string]: { qty: number; unit_price: number } } = {}
+    const existingMap: { [key: string]: { qty: number; unit_price: number; unit: string | null; weight_per_unit_kg: number | null } } = {}
     if (items) {
       items.forEach(item => {
         if (item.item_id) {
-          existingMap[item.item_id] = { qty: item.qty, unit_price: item.unit_price_cad }
+          existingMap[item.item_id] = { qty: item.qty, unit_price: item.unit_price_cad, unit: item.unit ?? null, weight_per_unit_kg: item.weight_per_unit_kg ?? null }
         }
       })
     }
@@ -264,7 +270,9 @@ function InvoicesContent() {
       item_type: m.item_type,
       item_no: m.item_no,
       name: m.name,
-      unit: m.unit,
+      unit: existingMap[m.id]?.unit ?? m.unit,
+      base_unit: m.unit,
+      weight_per_unit_kg: existingMap[m.id]?.weight_per_unit_kg ?? null,
       unit_price: existingMap[m.id]?.unit_price ?? m.cost,
       qty: existingMap[m.id]?.qty ?? 0,
       total: (existingMap[m.id]?.unit_price ?? m.cost) * (existingMap[m.id]?.qty ?? 0),
@@ -284,6 +292,23 @@ function InvoicesContent() {
     setLineItems(prev => {
       const updated = [...prev]
       updated[index] = { ...updated[index], unit_price: price, total: price * updated[index].qty }
+      return updated
+    })
+  }
+
+  function updateUnit(index: number, unit: string) {
+    setLineItems(prev => {
+      const updated = [...prev]
+      const isBulk = BULK_UNITS.includes(unit)
+      updated[index] = { ...updated[index], unit, weight_per_unit_kg: isBulk ? (updated[index].weight_per_unit_kg ?? 0) : null }
+      return updated
+    })
+  }
+
+  function updateWeightPerUnit(index: number, kg: number) {
+    setLineItems(prev => {
+      const updated = [...prev]
+      updated[index] = { ...updated[index], weight_per_unit_kg: kg }
       return updated
     })
   }
@@ -361,6 +386,8 @@ function InvoicesContent() {
           qty: item.qty,
           unit_price_cad: item.unit_price,
           line_total_cad: item.total,
+          unit: item.unit,
+          weight_per_unit_kg: item.weight_per_unit_kg ?? null,
         }))
       )
     } else {
@@ -399,6 +426,8 @@ function InvoicesContent() {
             qty: item.qty,
             unit_price_cad: item.unit_price,
             line_total_cad: item.total,
+            unit: item.unit,
+            weight_per_unit_kg: item.weight_per_unit_kg ?? null,
           }))
         )
       }
@@ -426,10 +455,15 @@ function InvoicesContent() {
     return infoMap
   }
 
+  function formatUnitSize(unit: string, weightPerUnitKg?: number | null): string {
+    if (weightPerUnitKg && weightPerUnitKg > 0) return `${unit} (${weightPerUnitKg}kg/${unit})`
+    return unit
+  }
+
   async function handleDownloadPDF(invoice: Invoice) {
     const { data: items } = await supabase
       .from('invoice_items')
-      .select('item_id, item_type, qty, unit_price_cad, line_total_cad')
+      .select('item_id, item_type, qty, unit_price_cad, line_total_cad, unit, weight_per_unit_kg')
       .eq('invoice_id', invoice.id)
 
     if (!items || !invoice.customers) return
@@ -456,7 +490,7 @@ function InvoicesContent() {
         return {
           sku: info?.item_no || '',
           name: info?.name || '',
-          size: info?.unit || '',
+          size: formatUnitSize(item.unit || info?.unit || '', item.weight_per_unit_kg),
           unit_price: item.unit_price_cad,
           qty: item.qty,
           total: item.line_total_cad,
@@ -487,7 +521,7 @@ function InvoicesContent() {
       if (!invoice.customers) continue
       const { data: items } = await supabase
         .from('invoice_items')
-        .select('item_id, item_type, qty, unit_price_cad, line_total_cad')
+        .select('item_id, item_type, qty, unit_price_cad, line_total_cad, unit, weight_per_unit_kg')
         .eq('invoice_id', invoice.id)
       if (!items) continue
       const infoMap = await resolveItemInfo(items)
@@ -511,7 +545,7 @@ function InvoicesContent() {
           return {
             sku: info?.item_no || '',
             name: info?.name || '',
-            size: info?.unit || '',
+            size: formatUnitSize(item.unit || info?.unit || '', item.weight_per_unit_kg),
             unit_price: item.unit_price_cad,
             qty: item.qty,
             total: item.line_total_cad,
@@ -2088,7 +2122,19 @@ function InvoicesContent() {
                       <tr key={item.item_id} style={{ borderBottom: '1px solid #f1f5f9', background: item.qty > 0 ? '#f0fdf4' : '#fff' }}>
                         <td style={{ padding: '8px 12px', fontSize: '12px', fontWeight: '600', color: '#2563eb' }}>{item.item_no}</td>
                         <td style={{ padding: '8px 12px', fontSize: '12px', color: '#1e293b' }}>{item.name}</td>
-                        <td style={{ padding: '8px 12px', fontSize: '12px', color: '#64748b', whiteSpace: 'nowrap' }}>{item.unit}</td>
+                        <td style={{ padding: '8px 12px', fontSize: '12px', color: '#64748b', whiteSpace: 'nowrap' }}>
+                          {item.item_type === 'raw_material' ? (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                              <select value={item.unit} onChange={e => updateUnit(index, e.target.value)} style={{ padding: '4px 6px', border: '1px solid #e2e8f0', borderRadius: '4px', fontSize: '12px', outline: 'none' }}>
+                                <option value={item.base_unit || item.unit}>{item.base_unit || item.unit}</option>
+                                {BULK_UNITS.map(u => <option key={u} value={u}>{u}</option>)}
+                              </select>
+                              {BULK_UNITS.includes(item.unit) && (
+                                <input type='number' value={item.weight_per_unit_kg ?? ''} onChange={e => updateWeightPerUnit(index, parseFloat(e.target.value) || 0)} placeholder='kg/drum' title={`kg per ${item.unit}`} style={{ width: '80px', padding: '4px 6px', border: '1px solid #e2e8f0', borderRadius: '4px', fontSize: '11px', outline: 'none' }} />
+                              )}
+                            </div>
+                          ) : item.unit}
+                        </td>
                         <td style={{ padding: '8px 12px' }}>
                           <input type='number' value={item.unit_price} onChange={e => updateUnitPrice(index, parseFloat(e.target.value) || 0)} style={{ width: '70px', padding: '4px 8px', border: '1px solid #e2e8f0', borderRadius: '4px', fontSize: '12px', outline: 'none' }} />
                         </td>
