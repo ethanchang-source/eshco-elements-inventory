@@ -2,6 +2,7 @@ import jsPDF from 'jspdf'
 import autoTable from 'jspdf-autotable'
 import { logoBase64 } from './logoBase64'
 import { formatDateForDisplay } from './dateUtils'
+import { getCompanyAddressLines } from './companyAddress'
 
 interface CreditMemoData {
   memo_no: string
@@ -33,8 +34,6 @@ interface CreditMemoData {
 
 const COMPANY = {
   name: 'ESHC Inc.',
-  address: '328 North Rivermede Road, Unit 9',
-  city: 'Concord, ON L4K 3N5',
   phone: '(647) 400-7180',
   email: 'sales@iampurebeauty.com',
   hst: '752458133RT0001',
@@ -53,8 +52,9 @@ export function generateCreditMemoPDF(data: CreditMemoData) {
   doc.text(COMPANY.name, 14, 16)
   doc.setFontSize(8.5)
   doc.setFont('helvetica', 'normal')
-  doc.text(COMPANY.address, 14, 22)
-  doc.text(COMPANY.city, 14, 27)
+  const [addressLine1, addressLine2] = getCompanyAddressLines(data.issued_at)
+  doc.text(addressLine1, 14, 22)
+  doc.text(addressLine2, 14, 27)
   doc.text(`Phone: ${COMPANY.phone}`, 14, 32)
   doc.text(`Email: ${COMPANY.email}`, 14, 37)
 
